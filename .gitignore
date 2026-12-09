@@ -1,0 +1,32 @@
+# Secrets and local config - never commit these
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+dist/
+
+# Data and uploads (documents are sensitive)
+pgdata/
+media/
+uploads/
+*.sqlite3
+
+# Backups and local logs
+*.dump
+*.backup
+*.bak
+*.log
+
+# Temporary source snapshots
+*.before*

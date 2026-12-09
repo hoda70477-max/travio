@@ -1,0 +1,11 @@
+# Version ranges only: exact versions are resolved on your machine (pip freeze > lock file later).
+Django>=5.2,<6.0
+djangorestframework>=3.15
+djangorestframework-simplejwt>=5.3
+drf-spectacular>=0.27
+psycopg[binary]>=3.2
+argon2-cffi>=23.1
+cryptography>=42
+Pillow>=10.3
+python-dotenv>=1.0
+tzdata>=2024.1
