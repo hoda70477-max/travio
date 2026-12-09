@@ -30,3 +30,5 @@ uploads/
 
 # Temporary source snapshots
 *.before*
+
+*.bak*
