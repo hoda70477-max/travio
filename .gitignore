@@ -37,3 +37,10 @@ uploads/
 *.seat-backup*
 *.change-backup
 change_booking_backup_*/
+
+# Generated deployment assets
+backend/static/frontend/
+backend/staticfiles/
+
+# Deployment backups
+*.deploy-backup

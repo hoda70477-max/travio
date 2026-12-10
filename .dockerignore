@@ -1,0 +1,20 @@
+.git
+.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/node_modules
+frontend/dist
+.env
+.env.*
+!.env.example
+*.dump
+*.backup
+*.bak
+*.log
+
+*.deploy-backup
+
+# Locally generated deployment assets
+backend/static/frontend/
+backend/staticfiles/
