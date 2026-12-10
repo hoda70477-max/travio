@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import generics
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -50,6 +51,26 @@ class ReceiptView(APIView):
 
     permission_classes = [IsAuthenticated, IsPassenger]
 
+    @extend_schema(
+        responses={
+            200: inline_serializer(
+                name="PaymentReceiptResponse",
+                fields={
+                    "receipt_number": serializers.CharField(),
+                    "pnr": serializers.CharField(),
+                    "paid_at": serializers.DateTimeField(),
+                    "method": serializers.CharField(),
+                    "amount": serializers.CharField(),
+                    "currency": serializers.CharField(),
+                    "lines": serializers.JSONField(),
+                    "payment": PaymentSerializer(),
+                    "refunds": RefundSerializer(many=True),
+                    "is_simulated": serializers.BooleanField(),
+                    "notice": serializers.CharField(),
+                },
+            ),
+        }
+    )
     def get(self, request, pk):
         payment = (Payment.objects.select_related("booking").filter(pk=pk, booking__user=request.user).first())
         if payment is None:

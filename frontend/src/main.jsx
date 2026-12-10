@@ -5,10 +5,11 @@ import {
   Plane, Search, CalendarDays, Users, ArrowRight, ArrowLeft, ArrowLeftRight,
   ShieldCheck, Luggage, Clock3, MapPin, UserRound, LogOut, Bell, Ticket,
   Wallet, LayoutDashboard, ChevronRight, CheckCircle2, AlertCircle, Menu, X,
-  Plus, CreditCard, RefreshCw
+  Plus, CreditCard, RefreshCw, Armchair
 } from 'lucide-react'
 import { api, initCsrf, refresh, login, register, logout, setAccess } from './api'
 import AirlineWorkspace from './AirlineWorkspace'
+import AdminAirlines from './AdminAirlines'
 import './style.css'
 
 const money = (v, c = 'USD') =>
@@ -25,7 +26,7 @@ const date = (v, opts = {}) =>
         timeStyle: 'short',
         ...opts
       }).format(new Date(v))
-    : 'â€”'
+    : 'ط£آ¢أ¢â€ڑآ¬أ¢â‚¬â€Œ'
 
 const errText = e => e?.message || 'Something went wrong. Please try again.'
 
@@ -48,6 +49,10 @@ function App() {
   const [results, setResults] = useState([])
   const [selected, setSelected] = useState(null)
   const [booking, setBooking] = useState(null)
+  const [availableSeats, setAvailableSeats] = useState([])
+  const [selectedSeatIds, setSelectedSeatIds] = useState({})
+  const [activeSeatPassengerId, setActiveSeatPassengerId] = useState('')
+  const [seatLoading, setSeatLoading] = useState(false)
   const [bookings, setBookings] = useState([])
   const [travellers, setTravellers] = useState([])
   const [documents, setDocuments] = useState([])
@@ -367,6 +372,71 @@ function App() {
     }
   }
 
+  async function loadSeatOptions(bookingId, fallbackBooking = null) {
+    if (fallbackBooking) setBooking(fallbackBooking)
+    setSeatLoading(true)
+
+    try {
+      const [detail, inventory] = await Promise.all([
+        api.get(`/bookings/${bookingId}/`),
+        api.get(`/bookings/${bookingId}/available-seats/`)
+      ])
+
+      const currentBooking = detail || fallbackBooking
+      setBooking(currentBooking)
+      setAvailableSeats(inventory.seats || [])
+
+      const initialSelections = {}
+      for (const passenger of currentBooking.passengers || []) {
+        const seatId = passenger.seat_assignment?.flight_seat_id
+        if (seatId) initialSelections[passenger.id] = seatId
+      }
+
+      setSelectedSeatIds(initialSelections)
+      setActiveSeatPassengerId(
+        currentBooking.passengers?.[0]?.id || ''
+      )
+    } catch (e) {
+      setAvailableSeats([])
+      flash(`Could not load seat map: ${errText(e)}`)
+    } finally {
+      setSeatLoading(false)
+    }
+  }
+
+  async function saveSeatSelection() {
+    if (!booking) return
+
+    const passengers = booking.passengers || []
+    const assignments = passengers
+      .map(passenger => ({
+        booking_passenger_id: passenger.id,
+        flight_seat_id: selectedSeatIds[passenger.id]
+      }))
+      .filter(item => item.flight_seat_id)
+
+    if (!passengers.length || assignments.length !== passengers.length) {
+      flash('Choose one seat for every traveller before saving.')
+      return
+    }
+
+    setBusy(true)
+    try {
+      await api.post(`/bookings/${booking.id}/select-seats/`, {
+        assignments
+      })
+
+      const updated = await api.get(`/bookings/${booking.id}/`)
+      setBooking(updated)
+      flash('Seat selection saved successfully.')
+      await loadBookings()
+    } catch (e) {
+      flash(errText(e))
+      await loadSeatOptions(booking.id, booking)
+    } finally {
+      setBusy(false)
+    }
+  }
   async function createBooking() {
     if (!user) {
       setPage('auth')
@@ -407,7 +477,7 @@ function App() {
         { 'Idempotency-Key': crypto.randomUUID() }
       )
 
-      setBooking(b)
+      await loadSeatOptions(b.id, b)
       setPage('checkout')
       await loadBookings()
     } catch (e) {
@@ -507,7 +577,7 @@ function App() {
     return (
       <div className="loading">
         <div className="brand-mark"><Plane /></div>
-        <span>Preparing your journeyâ€¦</span>
+        <span>Preparing your journeyط£آ¢أ¢â€ڑآ¬ط¢آ¦</span>
       </div>
     )
   }
@@ -620,7 +690,7 @@ function App() {
                   <strong>Made simple.</strong>
                   <span className="route-line"><b>CAI</b><i /><b>DXB</b></span>
                 </div>
-                <div className="hero-stamp">âœ¦<br />GO<br />FAR</div>
+                <div className="hero-stamp">ط£آ¢ط¥â€œط¢آ¦<br />GO<br />FAR</div>
               </div>
             </section>
 
@@ -630,7 +700,7 @@ function App() {
                   <span className="eyebrow">PLAN YOUR TRIP</span>
                   <h2>Where would you like to go?</h2>
                 </div>
-                <span className="one-way">ONE WAY <span>آ·</span> DIRECT FLIGHTS</span>
+                <span className="one-way">ONE WAY <span>ط·آ¢ط¢آ·</span> DIRECT FLIGHTS</span>
               </div>
 
               <form className="search-form" onSubmit={doSearch}>
@@ -817,7 +887,7 @@ function App() {
               </label>
 
               <button className="btn btn-primary full" disabled={busy}>
-                {busy ? 'Please waitâ€¦' : authMode === 'login' ? 'Sign in' : 'Create account'}
+                {busy ? 'Please waitط£آ¢أ¢â€ڑآ¬ط¢آ¦' : authMode === 'login' ? 'Sign in' : 'Create account'}
                 <ArrowRight size={17} />
               </button>
 
@@ -840,7 +910,7 @@ function App() {
             <PageTitle
               eyebrow="FLIGHT RESULTS"
               title="Choose your journey"
-              subtitle={`${search.origin} â†’ ${search.destination} آ· ${search.date} آ· ${search.passengers} passenger(s)`}
+              subtitle={`${search.origin} ط£آ¢أ¢â‚¬آ أ¢â‚¬â„¢ ${search.destination} ط·آ¢ط¢آ· ${search.date} ط·آ¢ط¢آ· ${search.passengers} passenger(s)`}
             />
 
             <div className="results-toolbar">
@@ -913,7 +983,7 @@ function App() {
                       <span>
                         <b>{f.cabin_class.replaceAll('_', ' ')}</b>
                         <small>
-                          {f.seats_available} seats available آ·
+                          {f.seats_available} seats available ط·آ¢ط¢آ·
                           {' '}
                           {f.is_refundable ? 'Refundable' : 'Non-refundable'}
                         </small>
@@ -982,7 +1052,7 @@ function App() {
                             {' '}
                             <small>{l.certainty || ''}</small>
                           </span>
-                          <b>{l.amount ? money(l.amount, quote.currency) : 'â€”'}</b>
+                          <b>{l.amount ? money(l.amount, quote.currency) : 'ط£آ¢أ¢â€ڑآ¬أ¢â‚¬â€Œ'}</b>
                         </div>
                       ))}
 
@@ -1088,7 +1158,7 @@ function App() {
                     <span className="avatar pale"><UserRound /></span>
                     <span>
                       <b>{t.first_name} {t.last_name}</b>
-                      <small>{t.nationality} آ· Born {t.date_of_birth}</small>
+                      <small>{t.nationality} ط·آ¢ط¢آ· Born {t.date_of_birth}</small>
                     </span>
                     <CheckCircle2 className="success-icon" />
                   </div>
@@ -1303,7 +1373,7 @@ function App() {
                         margin: '12px 0'
                       }}>
                         Issued by: {doc.issuing_country}
-                        {' آ· '}
+                        {' ط·آ¢ط¢آ· '}
                         Expires: {doc.expiry_date}
                       </p>
 
@@ -1359,10 +1429,112 @@ function App() {
               <h2>Booking {booking.pnr}</h2>
               <p>
                 {booking.flight?.origin?.city} ({booking.flight?.origin?.iata_code})
-                {' â†’ '}
+                {' ط£آ¢أ¢â‚¬آ أ¢â‚¬â„¢ '}
                 {booking.flight?.destination?.city} ({booking.flight?.destination?.iata_code})
               </p>
 
+              <div className="seat-picker">
+                <div className="seat-picker-heading">
+                  <div>
+                    <h3><Armchair size={19} /> Choose your seats</h3>
+                    <p>Seat selection is optional. Choose one seat for each traveller.</p>
+                  </div>
+                  <span className="seat-cabin-label">
+                    {booking.cabin_class?.replaceAll('_', ' ')}
+                  </span>
+                </div>
+
+                {seatLoading ? (
+                  <p className="seat-message">Loading seat map...</p>
+                ) : availableSeats.length === 0 ? (
+                  <p className="seat-message">
+                    Seat map is unavailable right now. You can continue without selecting seats.
+                  </p>
+                ) : (
+                  <>
+                    <div className="seat-legend">
+                      <span><i className="seat-legend-free" /> Available</span>
+                      <span><i className="seat-legend-selected" /> Selected</span>
+                      <span><i className="seat-legend-taken" /> Unavailable</span>
+                    </div>
+
+                    <div className="seat-passengers">
+                      {(booking.passengers || []).map((passenger, index) => (
+                        <button
+                          type="button"
+                          key={passenger.id}
+                          className={`seat-passenger-tab ${activeSeatPassengerId === passenger.id ? 'active' : ''}`}
+                          onClick={() => setActiveSeatPassengerId(passenger.id)}
+                        >
+                          Traveller {index + 1}
+                          <small>
+                            {selectedSeatIds[passenger.id]
+                              ? availableSeats.find(s => s.id === selectedSeatIds[passenger.id])?.seat_number || 'Selected'
+                              : 'No seat'}
+                          </small>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="seat-map">
+                      <div className="seat-map-label">FRONT OF AIRCRAFT</div>
+
+                      {Array.from(new Set(availableSeats.map(s => s.row_number)))
+                        .sort((a, b) => a - b)
+                        .map(row => (
+                          <div className="seat-row" key={row}>
+                            <span className="seat-row-number">{row}</span>
+                            {availableSeats
+                              .filter(seat => seat.row_number === row)
+                              .sort((a, b) => a.seat_letter.localeCompare(b.seat_letter))
+                              .map(seat => {
+                                const selectedByPassenger = Object.entries(selectedSeatIds)
+                                  .find(([passengerId, seatId]) =>
+                                    seatId === seat.id && passengerId !== activeSeatPassengerId
+                                  )
+                                const isCurrent = selectedSeatIds[activeSeatPassengerId] === seat.id
+                                const unavailable = !seat.is_available && !isCurrent
+                                const disabled = unavailable || Boolean(selectedByPassenger)
+
+                                return (
+                                  <button
+                                    type="button"
+                                    key={seat.id}
+                                    disabled={disabled || !activeSeatPassengerId}
+                                    title={`${seat.seat_number} آ· ${seat.seat_type.replaceAll('_', ' ')}`}
+                                    className={`seat-button ${isCurrent ? 'selected' : ''} ${disabled ? 'unavailable' : ''}`}
+                                    onClick={() => setSelectedSeatIds(previous => ({
+                                      ...previous,
+                                      [activeSeatPassengerId]: seat.id
+                                    }))}
+                                  >
+                                    {seat.seat_number}
+                                  </button>
+                                )
+                              })}
+                          </div>
+                        ))}
+                    </div>
+
+                    <div className="seat-picker-footer">
+                      <span>
+                        {(booking.passengers || []).filter(p => selectedSeatIds[p.id]).length}
+                        {' / '}
+                        {(booking.passengers || []).length} travellers assigned
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-small"
+                        onClick={saveSeatSelection}
+                        disabled={busy || !booking.passengers?.length ||
+                          booking.passengers.some(p => !selectedSeatIds[p.id])}
+                      >
+                        Save seat selection
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
               {Array.isArray(booking.price?.lines) && booking.price.lines.length > 0 && (
                 <div style={{ margin: '24px 0' }}>
                   <h3 style={{ marginBottom: 12 }}>Price breakdown</h3>
@@ -1390,7 +1562,7 @@ function App() {
               )}
 
               <div className="summary-total">
-                <small>Total to pay آ· {booking.currency}</small>
+                <small>Total to pay ط·آ¢ط¢آ· {booking.currency}</small>
                 <strong>{money(booking.total_amount, booking.currency)}</strong>
               </div>
 
@@ -1402,7 +1574,7 @@ function App() {
 
               <button className="btn btn-primary full" onClick={payNow} disabled={busy}>
                 <CreditCard size={17} />
-                {busy ? 'Processingâ€¦' : 'Pay with demo gateway'}
+                {busy ? 'Processingط£آ¢أ¢â€ڑآ¬ط¢آ¦' : 'Pay with demo gateway'}
               </button>
             </div>
           </section>
@@ -1607,6 +1779,8 @@ function App() {
             </div>
 
             {adminBookings.map(b => <BookingCard key={b.id} booking={b} />)}
+
+            <AdminAirlines />
           </section>
         )}
       </main>
@@ -1617,7 +1791,7 @@ function App() {
           <b>TRAVIO</b>
         </div>
         <span>Travel with clarity.</span>
-        <small>University project آ· Simulated flights and payments</small>
+        <small>University project ط·آ¢ط¢آ· Simulated flights and payments</small>
       </footer>
     </div>
   )
@@ -1640,7 +1814,7 @@ function FlightCard({ row, onChoose, detailed = false }) {
   return (
     <article className="flight-card">
       <div className="airline-col">
-        <div className="airline-logo">{f.airline?.code || 'âœˆ'}</div>
+        <div className="airline-logo">{f.airline?.code || 'ط£آ¢ط¥â€œط«â€ '}</div>
         <span>
           <b>{f.airline?.name || 'Airline'}</b>
           <small>{f.flight_number}</small>
@@ -1733,7 +1907,7 @@ function BookingCard({
         <div className="booking-amount">
           <strong>{money(b.total_amount, b.currency)}</strong>
           <small>
-            {b.cabin_class?.replaceAll('_', ' ')} آ·
+            {b.cabin_class?.replaceAll('_', ' ')} ط·آ¢ط¢آ·
             {' '}
             {b.passenger_count || b.passengers?.length || 1} traveller(s)
           </small>
@@ -1741,7 +1915,7 @@ function BookingCard({
       </div>
 
       <div className="booking-foot">
-        <span>{b.flight?.flight_number} آ· {date(b.flight?.departure_at)}</span>
+        <span>{b.flight?.flight_number} ط·آ¢ط¢آ· {date(b.flight?.departure_at)}</span>
 
         <div>
           {onPay && b.status === 'PENDING_PAYMENT' && (
@@ -1769,7 +1943,7 @@ function BookingCard({
             </button>
           ) : (
             <div>
-              <strong>Travel readiness · Demo check</strong>
+              <strong>Travel readiness ط¢آ· Demo check</strong>
 
               {(rb.passengers || []).map(p => {
                 const key = `${b.id}:${p.id}`
@@ -1862,13 +2036,18 @@ function TicketView({ booking: b, ticket }) {
         {(ticket?.passengers || b.passengers || []).map((p, i) => (
           <div key={i}>
             <b>{p.name || `${p.first_name} ${p.last_name}`}</b>
-            <span>{p.ticket_number || 'Ticket pending'}</span>
+            <span>
+              {p.ticket_number || 'Ticket pending'}
+              {(p.seat_assignment?.seat_number || b.passengers?.[i]?.seat_assignment?.seat_number)
+                ? ` آ· Seat ${p.seat_assignment?.seat_number || b.passengers?.[i]?.seat_assignment?.seat_number}`
+                : ''}
+            </span>
           </div>
         ))}
       </div>
 
       <div className="ticket-bottom">
-        {ticket?.notice || 'Simulated ticket â€” not valid for real travel.'}
+        {ticket?.notice || 'Simulated ticket ط£آ¢أ¢â€ڑآ¬أ¢â‚¬â€Œ not valid for real travel.'}
       </div>
     </div>
   )
@@ -1933,6 +2112,8 @@ createRoot(document.getElementById('root')).render(
     <App />
   </ErrorBoundary>
 )
+
+
 
 
 

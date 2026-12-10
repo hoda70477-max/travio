@@ -32,3 +32,8 @@ uploads/
 *.before*
 
 *.bak*
+
+# Local working backups
+*.seat-backup*
+*.change-backup
+change_booking_backup_*/

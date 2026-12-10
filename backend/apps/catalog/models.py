@@ -136,3 +136,67 @@ class BaggagePolicy(UUIDTimeStampedModel):
             extra_piece_price=self.extra_piece_price,
             extra_price_certainty=Certainty(self.extra_price_certainty),
         )
+
+class FlightSeat(UUIDTimeStampedModel):
+    """A physical seat on one flight."""
+
+    class SeatType(models.TextChoices):
+        STANDARD = "STANDARD", "Standard"
+        EXTRA_LEGROOM = "EXTRA_LEGROOM", "Extra legroom"
+        EXIT_ROW = "EXIT_ROW", "Exit row"
+
+    flight = models.ForeignKey(
+        Flight,
+        on_delete=models.CASCADE,
+        related_name="seats",
+    )
+    cabin_class = models.CharField(
+        max_length=16,
+        choices=CabinClass.choices,
+    )
+    seat_number = models.CharField(
+        max_length=4,
+        validators=[
+            RegexValidator(
+                r"^[1-9][0-9]{0,2}[A-F]$",
+                "Use a seat label such as 12A.",
+            )
+        ],
+    )
+    row_number = models.PositiveSmallIntegerField()
+    seat_letter = models.CharField(
+        max_length=1,
+        validators=[RegexValidator(r"^[A-F]$")],
+    )
+    seat_type = models.CharField(
+        max_length=16,
+        choices=SeatType.choices,
+        default=SeatType.STANDARD,
+    )
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["row_number", "seat_letter"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["flight", "seat_number"],
+                name="flight_seat_number_unique",
+            ),
+            models.UniqueConstraint(
+                fields=["flight", "row_number", "seat_letter"],
+                name="flight_seat_position_unique",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(row_number__gte=1),
+                name="flight_seat_row_positive",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["flight", "cabin_class"],
+                name="flight_seat_cabin_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.flight.flight_number} - {self.seat_number}"

@@ -90,11 +90,16 @@ def pay_booking(*, user, booking_id, method, idempotency_key, simulate="SUCCESS"
 
 
 @transaction.atomic
-def issue_refund(*, booking, amount, simulate="SUCCESS"):
-    """Refund ``amount`` to the booking's successful payment (simulated). Returns the Refund (never None)."""
-    payment = (Payment.objects.select_for_update()
-               .filter(booking=booking, status__in=[P.SUCCEEDED.value, P.PARTIALLY_REFUNDED.value])
-               .order_by("-created_at").first())
+def issue_refund(*, booking, amount, simulate="SUCCESS", payment_id=None):
+    """Refund an amount against a specific eligible payment, or the latest eligible payment."""
+    payments = Payment.objects.select_for_update().filter(
+        booking=booking,
+        status__in=[P.SUCCEEDED.value, P.PARTIALLY_REFUNDED.value],
+    )
+    if payment_id is not None:
+        payments = payments.filter(pk=payment_id)
+
+    payment = payments.order_by("-created_at").first()
     if payment is None:
         raise Conflict("There is no successful payment to refund.")
     already = sum((r.amount for r in payment.refunds.exclude(status=R.FAILED.value)), ZERO)

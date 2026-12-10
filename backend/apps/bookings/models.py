@@ -80,3 +80,137 @@ class BookingStatusHistory(UUIDTimeStampedModel):
 
     class Meta:
         ordering = ["created_at"]
+
+class SeatAssignment(UUIDTimeStampedModel):
+    """A passenger's seat assignment on one booking segment."""
+
+    class Status(models.TextChoices):
+        HELD = "HELD", "Held"
+        CONFIRMED = "CONFIRMED", "Confirmed"
+        RELEASED = "RELEASED", "Released"
+
+    booking_segment = models.ForeignKey(
+        BookingSegment,
+        on_delete=models.CASCADE,
+        related_name="seat_assignments",
+    )
+    booking_passenger = models.ForeignKey(
+        BookingPassenger,
+        on_delete=models.PROTECT,
+        related_name="seat_assignments",
+    )
+    flight_seat = models.ForeignKey(
+        "catalog.FlightSeat",
+        on_delete=models.PROTECT,
+        related_name="assignments",
+    )
+    status = models.CharField(
+        max_length=12,
+        choices=Status.choices,
+        default=Status.HELD,
+    )
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["flight_seat"],
+                condition=models.Q(status__in=["HELD", "CONFIRMED"]),
+                name="seatassign_active_seat_unique",
+            ),
+            models.UniqueConstraint(
+                fields=["booking_segment", "booking_passenger"],
+                condition=models.Q(status__in=["HELD", "CONFIRMED"]),
+                name="seatassign_active_pax_segment",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["booking_segment", "status"],
+                name="seatassign_segment_status_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.booking_passenger} - {self.flight_seat}"
+
+class FlightChange(UUIDTimeStampedModel):
+    """Immutable record of a passenger-requested flight change."""
+
+    class Status(models.TextChoices):
+        QUOTED = "QUOTED", "Quoted"
+        PROCESSING = "PROCESSING", "Processing"
+        COMPLETED = "COMPLETED", "Completed"
+        FAILED = "FAILED", "Failed"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    booking = models.ForeignKey(
+        Booking, on_delete=models.PROTECT, related_name="flight_changes"
+    )
+    booking_segment = models.ForeignKey(
+        BookingSegment, on_delete=models.PROTECT, related_name="flight_changes"
+    )
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="requested_flight_changes",
+    )
+    old_flight = models.ForeignKey(
+        "catalog.Flight", on_delete=models.PROTECT, related_name="previous_flight_changes"
+    )
+    old_fare = models.ForeignKey(
+        "catalog.Fare", on_delete=models.PROTECT, related_name="previous_fare_changes"
+    )
+    new_flight = models.ForeignKey(
+        "catalog.Flight", on_delete=models.PROTECT, related_name="new_flight_changes"
+    )
+    new_fare = models.ForeignKey(
+        "catalog.Fare", on_delete=models.PROTECT, related_name="new_fare_changes"
+    )
+    old_total = models.DecimalField(max_digits=12, decimal_places=2)
+    new_total = models.DecimalField(max_digits=12, decimal_places=2)
+    difference_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    old_price_snapshot = models.JSONField(default=dict)
+    new_price_snapshot = models.JSONField(default=dict)
+    old_ticket_numbers = models.JSONField(default=list)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.QUOTED
+    )
+    idempotency_key = models.CharField(max_length=64)
+    payment = models.ForeignKey(
+        "payments.Payment",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="flight_changes",
+    )
+    refund = models.ForeignKey(
+        "payments.Refund",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="flight_changes",
+    )
+    failure_reason = models.CharField(max_length=255, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["booking", "idempotency_key"],
+                name="flight_change_unique_idempotency",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(old_total__gte=0) & models.Q(new_total__gte=0),
+                name="flight_change_totals_nonnegative",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["booking", "status"]),
+            models.Index(fields=["created_at"]),
+        ]
+

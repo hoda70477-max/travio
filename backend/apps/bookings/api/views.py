@@ -7,7 +7,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.bookings import services
+from apps.bookings import services, change_services
 from apps.bookings.models import Booking
 from apps.catalog.models import Fare
 from apps.catalog.pricing_preview import quote_to_dict
@@ -17,9 +17,9 @@ from apps.pricing.domain import PassengerSelection, build_quote
 from apps.pricing.rules import payment_fee_rule, service_fee_rule
 from apps.servicing import services as servicing_services
 
-from .serializers import (AdminBookingSerializer, AirlineBookingSerializer, BookingCreateSerializer,
+from .serializers import (FlightChangeQuoteRequestSerializer, FlightChangeConfirmSerializer, AdminBookingSerializer, AirlineBookingSerializer, BookingCreateSerializer,
                           BookingDetailSerializer, BookingListSerializer, CancelSerializer, PaymentSerializer,
-                          PaySerializer, QuoteRequestSerializer)
+                          PaySerializer, QuoteRequestSerializer, SeatSelectionSerializer)
 
 
 def _booking_queryset():
@@ -99,6 +99,88 @@ class BookingViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
         )
         return self._detail(booking, status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
+    @extend_schema(
+        request=FlightChangeQuoteRequestSerializer,
+        responses=OpenApiTypes.OBJECT,
+    )
+    @action(detail=True, methods=["post"], url_path="change-quote")
+    def change_quote(self, request, pk=None):
+        """Create a server-priced flight change quote."""
+        booking = self.get_object()
+        serializer = FlightChangeQuoteRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        change = change_services.create_change_quote(
+            user=request.user,
+            booking_id=booking.pk,
+            fare_id=serializer.validated_data["fare_id"],
+            idempotency_key=_idempotency_key(request, required=True),
+        )
+        return Response(change_services._change_dict(change))
+
+    @extend_schema(
+        request=FlightChangeConfirmSerializer,
+        responses=OpenApiTypes.OBJECT,
+    )
+    @action(detail=True, methods=["post"], url_path="change-confirm")
+    def change_confirm(self, request, pk=None):
+        """Confirm a quoted flight change and settle the simulated price difference."""
+        booking = self.get_object()
+        serializer = FlightChangeConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        change = change_services.confirm_change(
+            user=request.user,
+            booking_id=booking.pk,
+            change_id=serializer.validated_data["change_id"],
+        )
+        booking.refresh_from_db()
+        return Response({
+            "change": change_services._change_dict(change),
+            "booking": BookingDetailSerializer(
+                _booking_queryset().get(pk=booking.pk)
+            ).data,
+        })
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["get"], url_path="available-seats")
+    def available_seats(self, request, pk=None):
+        """List seats for this booking's flight and cabin."""
+        booking = self.get_object()
+        segment = (
+            booking.segments
+            .select_related("flight", "fare")
+            .order_by("sequence")
+            .first()
+        )
+        if segment is None:
+            raise ValidationError({"detail": ["This booking has no flight segment."]})
+
+        seats = services.get_available_seats(booking)
+
+        return Response({
+            "flight_id": str(segment.flight_id),
+            "flight_number": segment.flight.flight_number,
+            "cabin_class": segment.fare.cabin_class,
+            "seats": seats,
+        })
+
+    @extend_schema(
+        request=SeatSelectionSerializer,
+        responses={200: BookingDetailSerializer},
+    )
+    @action(detail=True, methods=["post"], url_path="select-seats")
+    def select_seats(self, request, pk=None):
+        """Select one seat for each passenger before payment."""
+        booking = self.get_object()
+        serializer = SeatSelectionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        services.select_booking_seats(
+            booking=booking,
+            assignments=serializer.validated_data["assignments"],
+        )
+        return self._detail(booking)
     @extend_schema(request=PaySerializer, responses={200: PaymentSerializer, 201: PaymentSerializer})
     @action(detail=True, methods=["post"])
     def pay(self, request, pk=None):
@@ -183,3 +265,4 @@ class AdminBookingViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, view
             if value:
                 queryset = queryset.filter(**{field: value.upper() if field == "pnr" else value})
         return queryset
+
